@@ -11,5 +11,6 @@ build/
 models/
 wandb/
 runs/
+outputs/
 *.zip
 .DS_Store
