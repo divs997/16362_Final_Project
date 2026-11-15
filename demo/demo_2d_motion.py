@@ -1,4 +1,4 @@
-"""Drive a disk robot through a walled room and save the path."""
+"""Drive a disk robot through the 2D occupancy grid and save the path."""
 
 from __future__ import annotations
 

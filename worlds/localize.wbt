@@ -1,0 +1,236 @@
+#VRML_SIM R2025a utf8
+
+WorldInfo {
+  title "16-362 particle filter"
+  info [
+    "Same drive as demo/demo_3d_localize.py."
+    "Green is the real robot. It stops at the bar. Orange is odometry and drives through the bar. Blue spheres are particle guesses."
+  ]
+  basicTimeStep 100
+}
+Viewpoint {
+  orientation 0.345884 -0.540486 -0.766968 4.947811
+  position -2.35 -7.11 14.44
+  fieldOfView 1.0
+}
+Background {
+  skyColor [
+    0.62 0.76 0.9
+  ]
+}
+DirectionalLight {
+  ambientIntensity 0.6
+  direction -0.3 -0.4 -1
+  intensity 1.1
+}
+DEF FLOOR Solid {
+  translation 5 4 -0.1
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.86 0.84 0.78
+        roughness 1
+        metalness 0
+      }
+      geometry Box {
+        size 10.4 8.4 0.2
+      }
+    }
+  ]
+  name "floor"
+}
+DEF WALL_SOUTH Solid {
+  translation 5 -0.1 1.25
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.78 0.78 0.82
+        roughness 1
+        metalness 0
+      }
+      geometry Box {
+        size 10 0.2 2.5
+      }
+    }
+  ]
+  name "wall south"
+}
+DEF WALL_NORTH Solid {
+  translation 5 8.1 1.25
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.78 0.78 0.82
+        roughness 1
+        metalness 0
+      }
+      geometry Box {
+        size 10 0.2 2.5
+      }
+    }
+  ]
+  name "wall north"
+}
+DEF WALL_WEST Solid {
+  translation -0.1 4 1.25
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.78 0.78 0.82
+        roughness 1
+        metalness 0
+      }
+      geometry Box {
+        size 0.2 8.4 2.5
+      }
+    }
+  ]
+  name "wall west"
+}
+DEF WALL_EAST Solid {
+  translation 10.1 4 1.25
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.78 0.78 0.82
+        roughness 1
+        metalness 0
+      }
+      geometry Box {
+        size 0.2 8.4 2.5
+      }
+    }
+  ]
+  name "wall east"
+}
+DEF BAR Solid {
+  translation 4.3 3.5 1.25
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.45 0.45 0.48
+        roughness 1
+        metalness 0
+      }
+      geometry Box {
+        size 0.6 4 2.5
+      }
+    }
+  ]
+  name "full height bar"
+}
+DEF LOW_BOX Solid {
+  translation 7.8 1.8 0.1
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.86 0.52 0.22
+        roughness 1
+        metalness 0
+      }
+      geometry Box {
+        size 1.2 1.2 0.2
+      }
+    }
+  ]
+  name "low box"
+}
+DEF OVERHEAD Solid {
+  translation 2.5 5.5 1.75
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.25 0.48 0.68
+        roughness 1
+        metalness 0
+      }
+      geometry Box {
+        size 2 3 1.5
+      }
+    }
+  ]
+  name "overhead board"
+}
+DEF GOAL Solid {
+  translation 8 6.5 0.12
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.15 0.65 0.25
+        roughness 1
+        metalness 0
+      }
+      geometry Sphere {
+        radius 0.12
+      }
+    }
+  ]
+  name "goal"
+}
+DEF ODOM Robot {
+  translation 1.5 3 0.16
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.9 0.38 0.12
+        transparency 0.45
+        roughness 1
+        metalness 0
+      }
+      geometry Box {
+        size 0.42 0.34 0.32
+      }
+    }
+    Pose {
+      translation 0.24 0 0
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.55 0.18 0.05
+            transparency 0.45
+            roughness 1
+            metalness 0
+          }
+          geometry Box {
+            size 0.14 0.12 0.1
+          }
+        }
+      ]
+    }
+  ]
+  name "odometry"
+  controller "<none>"
+}
+DEF ROBOT Robot {
+  translation 1.5 3 0.16
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.12 0.55 0.28
+        roughness 1
+        metalness 0
+      }
+      geometry Box {
+        size 0.42 0.34 0.32
+      }
+    }
+    Pose {
+      translation 0.24 0 0
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.05 0.28 0.14
+            roughness 1
+            metalness 0
+          }
+          geometry Box {
+            size 0.14 0.12 0.1
+          }
+        }
+      ]
+    }
+  ]
+  name "robot"
+  controller "localize"
+  supervisor TRUE
+}
