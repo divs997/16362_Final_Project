@@ -1,13 +1,16 @@
-"""Drive through the 3D room into the full-height bar and compare pose estimates to the truth.
+"""Run one named 3D drive and print the particle-filter and odometry errors.
 
-The true robot follows the command unless a box stops it. Odometry only adds
-up the command, with noise. The particle filter adds up the same command, then
-corrects the guesses with the noisy range scan.
+The drives live in nav/drives.py. The same records are what the tests check
+and what the Webots playback shows.
+
+    .venv\\Scripts\\python.exe demo\\demo_3d_localize.py
+    .venv\\Scripts\\python.exe demo\\demo_3d_localize.py low_box
+    .venv\\Scripts\\python.exe demo\\demo_3d_localize.py under_board
+    .venv\\Scripts\\python.exe demo\\demo_3d_localize.py curve
 """
 
 from __future__ import annotations
 
-import math
 import sys
 import time
 from pathlib import Path
@@ -18,44 +21,25 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nav.particles import ParticleFilter
-from nav.pose import OdometrySource
-from nav.robot import RobotState
+from nav.drives import DRIVES, run_drive
 from nav.scene3d import experiment_room
-from nav.sensor3d import RangeSensor3D
 
 
 def main() -> None:
+    name = sys.argv[1] if len(sys.argv) > 1 else "bar"
+    if name not in DRIVES:
+        known = ", ".join(DRIVES)
+        raise SystemExit(f"unknown drive {name!r}. Choose one of: {known}")
     scene = experiment_room()
-    sensor = RangeSensor3D(scene, sigma=0.05, seed=1)
-    particle_filter = ParticleFilter(sensor, n_particles=300, seed=2)
-    odometry = OdometrySource(seed=3)
-    start = RobotState(1.5, 3.0, 0.0)
-    true = start
-    particle_filter.reset(start)
-    odometry.reset(start)
-    action = np.array([0.5, 0.0], dtype=np.float64)
-    dt = 0.1
-    pf_error = []
-    odom_error = []
-    update_s = []
-    collisions = 0
-    for _ in range(120):
-        true, hit = scene.drive(true, float(action[0]), float(action[1]), dt, radius=0.2, body_height=0.45)
-        collisions += int(hit)
-        ranges = sensor.measure(true.x, true.y, true.yaw)
-        started = time.perf_counter()
-        estimate = particle_filter.step(action, ranges, dt)
-        update_s.append(time.perf_counter() - started)
-        dead = odometry.step(action, ranges, dt)
-        pf_error.append(math.hypot(estimate.x - true.x, estimate.y - true.y))
-        odom_error.append(math.hypot(dead.x - true.x, dead.y - true.y))
+    started = time.perf_counter()
+    trace = run_drive(DRIVES[name], scene)
+    elapsed = time.perf_counter() - started
+    print(trace.drive.description)
     print(f"room {scene.width:.0f} x {scene.depth:.0f} x {scene.height:.1f} m, goal {scene.goal}")
-    print(f"beams {sensor.n_beams} ({sensor.n_azimuth} azimuths x {len(sensor.elevations)} elevations)")
-    print(f"particles {particle_filter.n_particles}, sensor sigma {sensor.sigma:.2f} m")
-    print(f"mean position error  particle filter {np.mean(pf_error):.3f} m   odometry {np.mean(odom_error):.3f} m")
-    print(f"final position error particle filter {pf_error[-1]:.3f} m   odometry {odom_error[-1]:.3f} m")
-    print(f"mean filter update {np.mean(update_s) * 1e3:.1f} ms   wall contacts {collisions}")
+    print(f"drive {name}: {trace.drive.steps} steps from ({trace.drive.start.x:.1f}, {trace.drive.start.y:.1f})")
+    print(f"mean position error  particle filter {np.mean(trace.pf_error):.3f} m   odometry {np.mean(trace.odom_error):.3f} m")
+    print(f"final position error particle filter {trace.pf_error[-1]:.3f} m   odometry {trace.odom_error[-1]:.3f} m")
+    print(f"wall contacts {sum(trace.hits)}   rollout {elapsed:.1f} s")
 
 
 if __name__ == "__main__":

@@ -68,7 +68,7 @@ pip install -r requirements.txt
 
 ## Tests and demos
 
-`2D tests` holds the grid, gym, and trial checks. `3D tests` holds the room, sensor, and particle-filter checks. `demo` holds the matching playbacks: `demo_2d_motion.py` for the grid, and `demo_3d_localize.py` plus `demo_3d_visualize.py` for the bar drive.
+`2D tests` holds the grid, gym, and trial checks. `3D tests` holds the room, sensor, and particle-filter checks. `demo` holds the matching playbacks: `demo_2d_motion.py` for the grid, and `demo_3d_localize.py` plus `demo_3d_visualize.py` for the 3D drives `bar`, `low_box`, `under_board`, and `curve`.
 
 ```powershell
 .venv\Scripts\python.exe -m unittest discover -s "2D tests"
@@ -81,22 +81,40 @@ How to retrain the frozen policy on this room is in `docs/train_3d.md`.
 
 ## 3D demo
 
-The Webots playback of the bar drive is saved in the repo. It is the same room and the same run as `demo/demo_3d_localize.py`: the green robot starts at (1.5, 3.0) and stops at the full-height bar, the orange robot is odometry and drives through the bar, and the blue spheres are the particle guesses.
+The Webots playback loops the four drives in `nav/drives.py`. The green robot is real, the orange robot is odometry, and the blue spheres are the particle guesses. On `bar` and `low_box` the real robot stops and odometry keeps going. On `under_board` the real robot drives under the hanging board.
 
 | File | What it is |
 | --- | --- |
 | `worlds/localize.wbt` | The 10 m by 8 m room, obstacles, robot, and camera |
-| `controllers/localize/localize.py` | Replays that drive when the world is running |
-| `controllers/localize/runtime.ini` | Tells Webots to use this project's `.venv` Python |
+| `controllers/localize/localize.py` | Replays the four drives when the world is running |
+| `controllers/localize/runtime.ini` | The Python executable Webots uses for that controller |
 
-Open it from the project folder:
+### Run it on your computer
+
+1. Install [Webots R2025a](https://cyberbotics.com/). On Windows, `winget install Cyberbotics.Webots` works.
+2. From the project folder, create the virtual environment and install the packages, as in Setup above. The controller needs `numpy`.
+3. Point Webots at that Python. In `controllers/localize/runtime.ini`, set `COMMAND` to your `.venv\Scripts\python.exe`. The file currently contains one machine's path, so replace that whole line. From the project folder, this prints a path without spaces:
+
+```powershell
+cmd /c for %I in (".venv\Scripts\python.exe") do @echo %~sI
+```
+
+Paste the printed path into `runtime.ini`:
+
+```ini
+[python]
+COMMAND = C:\path\printed\above\python.exe
+OPTIONS = -u
+```
+
+4. Open the world and press play if the clock stays at 0. From the project folder:
 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\Webots\msys64\mingw64\bin\webots.exe" "worlds\localize.wbt"
 ```
 
-Or in Webots: File, Open World, and choose `worlds\localize.wbt`. Press the play button if the robots are still. Drag with the left mouse button to turn the view, the right button to slide, and the scroll wheel to zoom. The drive loops.
+Or in Webots: File, Open World, and choose `worlds\localize.wbt`.
 
-On this machine the world file is:
+The console lists the four drives, then the robots start moving. That first pause is the controller recording the drives. Drag with the left mouse button to turn the view, the right button to slide, and the scroll wheel to zoom. The four drives then loop.
 
-`C:\Users\viole\OneDrive\College\Robotics (16-362)\Robotics Final Project (16-362)\16362_Final_Project\worlds\localize.wbt`
+If the console says the controller failed to start, `COMMAND` is not your Python. Fix that line and reload the world.

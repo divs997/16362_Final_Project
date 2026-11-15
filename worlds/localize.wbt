@@ -3,8 +3,8 @@
 WorldInfo {
   title "16-362 particle filter"
   info [
-    "Same drive as demo/demo_3d_localize.py."
-    "Green is the real robot. It stops at the bar. Orange is odometry and drives through the bar. Blue spheres are particle guesses."
+    "Plays the drives in nav/drives.py: bar, low_box, under_board, then curve."
+    "Green is the real robot. Orange is odometry. Blue spheres are particle guesses."
   ]
   basicTimeStep 100
 }

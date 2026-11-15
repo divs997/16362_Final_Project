@@ -1,4 +1,4 @@
-"""Play the demo_3d_localize drive inside the Webots room.
+"""Play the named 3D drives inside the Webots room.
 
 Webots uses Z up, same as the Python room: (x, y, z). The green robot is
 real. The orange robot is odometry. Blue spheres are particle guesses.
@@ -17,11 +17,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from nav.particles import ParticleFilter
-from nav.pose import OdometrySource
+from nav.drives import DRIVES, run_drive
 from nav.robot import RobotState
-from nav.scene3d import experiment_room
-from nav.sensor3d import RangeSensor3D
 
 SHOWN = 80
 BODY_Y = 0.16
@@ -51,22 +48,12 @@ def main() -> None:
 
 
 def _record() -> list[dict]:
-    scene = experiment_room()
-    sensor = RangeSensor3D(scene, sigma=0.05, seed=1)
-    particle_filter = ParticleFilter(sensor, n_particles=300, seed=2)
-    odometry = OdometrySource(seed=3)
-    start = RobotState(1.5, 3.0, 0.0)
-    true = start
-    estimate = particle_filter.reset(start)
-    dead = odometry.reset(start)
-    action = np.array([0.5, 0.0], dtype=np.float64)
-    frames = [_frame(true, estimate, dead, particle_filter.particles)]
-    for _ in range(120):
-        true, _ = scene.drive(true, 0.5, 0.0, 0.1, radius=0.2, body_height=0.45)
-        ranges = sensor.measure(true.x, true.y, true.yaw)
-        estimate = particle_filter.step(action, ranges, 0.1)
-        dead = odometry.step(action, ranges, 0.1)
-        frames.append(_frame(true, estimate, dead, particle_filter.particles))
+    frames = []
+    for drive in DRIVES.values():
+        print(drive.description, flush=True)
+        trace = run_drive(drive)
+        for index, true in enumerate(trace.true):
+            frames.append(_frame(true, trace.estimate[index], trace.dead[index], trace.particles[index]))
     return frames
 
 

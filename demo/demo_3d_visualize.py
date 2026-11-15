@@ -1,13 +1,12 @@
-"""Save a top-down playback of the 3D particle filter and odometry.
-
-The scene matches demo/demo_3d_localize.py: the robot drives into the
-full-height bar and stops. The gif shows the true robot, the particle cloud,
-and the odometry guess.
+"""Save a top-down playback of one named 3D drive.
 
     .venv\\Scripts\\python.exe demo\\demo_3d_visualize.py
+    .venv\\Scripts\\python.exe demo\\demo_3d_visualize.py low_box
+    .venv\\Scripts\\python.exe demo\\demo_3d_visualize.py under_board
+    .venv\\Scripts\\python.exe demo\\demo_3d_visualize.py curve
 
-Open outputs/localize.mp4. The Photos app shows the gif as a still image.
-outputs/localize_final.png is the last frame.
+The bar drive writes outputs/localize.mp4. The other drives write
+outputs/localize_<name>.mp4. The Photos app shows the gif as a still image.
 """
 
 from __future__ import annotations
@@ -30,21 +29,23 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Polygon, Rectangle
 from PIL import Image
 
-from nav.particles import ParticleFilter
-from nav.pose import OdometrySource
-from nav.robot import RobotState
+from nav.drives import DRIVES, run_drive
 from nav.scene3d import Box, Scene3D, experiment_room
-from nav.sensor3d import RangeSensor3D
 
 
 def main() -> None:
+    name = sys.argv[1] if len(sys.argv) > 1 else "bar"
+    if name not in DRIVES:
+        known = ", ".join(DRIVES)
+        raise SystemExit(f"unknown drive {name!r}. Choose one of: {known}")
     scene = experiment_room()
-    frames = _simulate(scene)
+    frames = _frames(run_drive(DRIVES[name], scene))
+    suffix = "" if name == "bar" else f"_{name}"
     out_dir = ROOT / "outputs"
     out_dir.mkdir(exist_ok=True)
-    gif_path = out_dir / "localize.gif"
-    png_path = out_dir / "localize_final.png"
-    mp4_path = out_dir / "localize.mp4"
+    gif_path = out_dir / f"localize{suffix}.gif"
+    png_path = out_dir / f"localize{suffix}_final.png"
+    mp4_path = out_dir / f"localize{suffix}.mp4"
     pictures = _write_gif(scene, frames, gif_path, png_path)
     _write_mp4(pictures, mp4_path)
     print(f"wrote {mp4_path}")
@@ -52,50 +53,21 @@ def main() -> None:
     print(f"wrote {png_path}")
 
 
-def _simulate(scene: Scene3D) -> list[dict]:
-    sensor = RangeSensor3D(scene, sigma=0.05, seed=1)
-    particle_filter = ParticleFilter(sensor, n_particles=300, seed=2)
-    odometry = OdometrySource(seed=3)
-    start = RobotState(1.5, 3.0, 0.0)
-    true = start
-    estimate = particle_filter.reset(start)
-    dead = odometry.reset(start)
-    action = np.array([0.5, 0.0], dtype=np.float64)
-    frames = [_snapshot(true, estimate, dead, particle_filter.particles, 0.0, 0.0)]
-    for _ in range(120):
-        true, _ = scene.drive(true, 0.5, 0.0, 0.1, radius=0.2, body_height=0.45)
-        ranges = sensor.measure(true.x, true.y, true.yaw)
-        estimate = particle_filter.step(action, ranges, 0.1)
-        dead = odometry.step(action, ranges, 0.1)
+def _frames(trace) -> list[dict]:
+    frames = []
+    for index, true in enumerate(trace.true):
         frames.append(
-            _snapshot(
-                true,
-                estimate,
-                dead,
-                particle_filter.particles,
-                math.hypot(estimate.x - true.x, estimate.y - true.y),
-                math.hypot(dead.x - true.x, dead.y - true.y),
-            )
+            {
+                "true": true,
+                "estimate": trace.estimate[index],
+                "dead": trace.dead[index],
+                "particles": trace.particles[index],
+                "pf_error": 0.0 if index == 0 else trace.pf_error[index - 1],
+                "odom_error": 0.0 if index == 0 else trace.odom_error[index - 1],
+                "description": trace.drive.description,
+            }
         )
     return frames
-
-
-def _snapshot(
-    true: RobotState,
-    estimate: RobotState,
-    dead: RobotState,
-    particles: np.ndarray,
-    pf_error: float,
-    odom_error: float,
-) -> dict:
-    return {
-        "true": true,
-        "estimate": estimate,
-        "dead": dead,
-        "particles": particles.copy(),
-        "pf_error": pf_error,
-        "odom_error": odom_error,
-    }
 
 
 def _write_gif(scene: Scene3D, frames: list[dict], gif_path: Path, png_path: Path) -> list[np.ndarray]:
@@ -209,7 +181,7 @@ def _draw(
     ax.set_xlabel("x (m)")
     ax.set_ylabel("y (m)")
     ax.set_title(
-        "The real robot stops at the wall. The dashed guess drives through it.\n"
+        f"{frame['description']}\n"
         f"particle filter is {frame['pf_error']:.2f} m off    "
         f"odometry is {frame['odom_error']:.2f} m off"
     )

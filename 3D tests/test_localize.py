@@ -3,8 +3,8 @@ import unittest
 
 import numpy as np
 
+from nav.drives import DRIVES, run_drive
 from nav.particles import ParticleFilter, ParticleFilterSource, _propagate_many
-from nav.pose import OdometrySource
 from nav.robot import RobotState, propagate
 from nav.scene3d import Box, Scene3D, experiment_room
 from nav.sensor3d import RangeSensor3D
@@ -98,34 +98,35 @@ class ParticleTest(unittest.TestCase):
         np.testing.assert_array_equal(source.filter.particles, before)
 
     def test_filter_stays_closer_than_odometry(self) -> None:
-        scene = experiment_room()
-        sensor = RangeSensor3D(scene, sigma=0.05, seed=7)
-        pf = ParticleFilter(
-            sensor,
-            n_particles=200,
-            seed=8,
-            sigma_v=0.05,
-            sigma_omega=0.05,
-            init_sigma_xy=0.05,
-            init_sigma_yaw=0.02,
-        )
-        start = RobotState(1.5, 1.5, 0.4)
-        odom = OdometrySource(seed=9, sigma_v=0.05, sigma_omega=0.05)
-        pf.reset(start)
-        odom.reset(start)
-        true = start
-        action = np.array([0.45, 0.25], dtype=np.float64)
-        pf_error = []
-        odom_error = []
-        for _ in range(80):
-            true, _ = scene.drive(true, float(action[0]), float(action[1]), 0.1, radius=0.2, body_height=0.45)
-            ranges = sensor.measure(true.x, true.y, true.yaw)
-            estimate = pf.step(action, ranges, 0.1)
-            odometry = odom.step(action, ranges, 0.1)
-            pf_error.append(math.hypot(estimate.x - true.x, estimate.y - true.y))
-            odom_error.append(math.hypot(odometry.x - true.x, odometry.y - true.y))
-        self.assertLess(float(np.mean(pf_error)), float(np.mean(odom_error)))
-        self.assertLess(float(np.mean(pf_error[-20:])), 0.5)
+        trace = run_drive(DRIVES["curve"])
+        self.assertLess(float(np.mean(trace.pf_error)), float(np.mean(trace.odom_error)))
+        self.assertLess(float(np.mean(trace.pf_error[-20:])), 0.5)
+
+
+class DriveDemoTest(unittest.TestCase):
+    """The same drives demo_3d_localize.py and the Webots playback can show."""
+
+    def test_bar_drive_stops_the_robot_and_lets_odometry_through(self) -> None:
+        trace = run_drive(DRIVES["bar"])
+        self.assertGreater(sum(trace.hits), 0)
+        self.assertLess(trace.true[-1].x, 4.0)
+        self.assertGreater(trace.dead[-1].x, 4.6)
+        self.assertLess(float(np.mean(trace.pf_error)), float(np.mean(trace.odom_error)))
+
+    def test_low_box_drive_stops_the_body(self) -> None:
+        trace = run_drive(DRIVES["low_box"])
+        self.assertGreater(sum(trace.hits), 0)
+        self.assertLess(trace.true[-1].x, 7.2)
+        self.assertGreater(trace.dead[-1].x, 7.2)
+        self.assertLess(float(np.mean(trace.pf_error)), float(np.mean(trace.odom_error)))
+
+    def test_under_board_drive_crosses_the_board_footprint(self) -> None:
+        trace = run_drive(DRIVES["under_board"])
+        self.assertEqual(sum(trace.hits), 0)
+        self.assertGreater(trace.true[-1].y, 4.0)
+        self.assertLess(trace.true[-1].x, 3.5)
+        self.assertGreater(trace.true[-1].x, 1.5)
+        self.assertLess(float(np.mean(trace.pf_error)), 0.05)
 
 
 class BoxTest(unittest.TestCase):
