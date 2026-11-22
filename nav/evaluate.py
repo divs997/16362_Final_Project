@@ -123,7 +123,7 @@ def _run_one(env: NavEnv, policy: Any, trial: Trial) -> TrialRecord:
         est_x, est_y, est_yaw = step_info["estimate"]
         errors.append(math.hypot(est_x - true_x, est_y - true_y))
         yaw_errors.append(abs(math.atan2(math.sin(est_yaw - true_yaw), math.cos(est_yaw - true_yaw))))
-        clearances.append(env.grid.distance_to_occupied(true_x, true_y) - env.radius)
+        clearances.append(env.body_gap(true_x, true_y))
         update_times.append(float(step_info["update_s"]))
 
     remember(info)

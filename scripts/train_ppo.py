@@ -1,4 +1,7 @@
-"""Train one PPO policy and keep the best validation checkpoint.
+"""Train one PPO policy on the 3D room and keep the best validation checkpoint.
+
+The 3D observation is the goal arrow plus the 48-beam laser. Checkpoints go to
+ppo_3d_bearing_*.zip so the earlier 57-input policy in ppo_3d_best.zip stays put.
 
 The 30 test trips are scored only after a seed reaches 80% on the 20 validation
 trips. A second seed is trained only when the first misses that bar. The latest
@@ -29,6 +32,7 @@ from nav.env import NavEnv
 from nav.evaluate import run_trials, summarize
 from nav.gates import run_gates
 from nav.pose import GroundTruthSource
+from nav.scene3d import experiment_room
 from nav.trials import load_or_create_trials
 
 ACTOR_ARCH = [64, 64]
@@ -59,19 +63,19 @@ def main() -> None:
     if chosen is None:
         report["test_scored"] = False
         report["ready_for_particle_filter"] = False
-        _write(outputs_dir / "gates.json", report)
+        _write(outputs_dir / "gates_3d_bearing.json", report)
         print("validation gate not met; test trips were not scored", flush=True)
         return
 
-    frozen = models_dir / "ppo_best.zip"
+    frozen = models_dir / "ppo_3d_bearing_best.zip"
     shutil.copyfile(chosen["best_path"], frozen)
     report["validated_seed"] = chosen["seed"]
     report["test_scored"] = True
     if args.gates:
         model = PPO.load(frozen, device="cpu")
-        gates = run_gates(model, trials["test"])
+        gates = run_gates(model, trials["test"], env=_make_env())
         report.update(gates)
-        _write(outputs_dir / "gates.json", report)
+        _write(outputs_dir / "gates_3d_bearing.json", report)
         _print_gates(report)
     print(f"frozen={frozen}", flush=True)
 
@@ -84,7 +88,7 @@ def _train_seed(
     models_dir: Path,
     outputs_dir: Path,
 ) -> dict:
-    env = Monitor(NavEnv(forbidden=forbidden))
+    env = Monitor(_make_env(forbidden))
     model = PPO(
         "MlpPolicy",
         env,
@@ -101,8 +105,8 @@ def _train_seed(
     best_success = -1.0
     best_dist = float("inf")
     history: list[dict] = []
-    best_path = models_dir / f"ppo_best_seed{seed}.zip"
-    last_path = models_dir / f"ppo_last_seed{seed}.zip"
+    best_path = models_dir / f"ppo_3d_bearing_best_seed{seed}.zip"
+    last_path = models_dir / f"ppo_3d_bearing_last_seed{seed}.zip"
     trained = 0
     while trained < args.timesteps:
         chunk = min(args.chunk, args.timesteps - trained)
@@ -124,7 +128,7 @@ def _train_seed(
             model.save(best_path.with_suffix(""))
             print(f"seed {seed}: new best checkpoint", flush=True)
         _write(
-            outputs_dir / f"ppo_seed{seed}.json",
+            outputs_dir / f"ppo_3d_bearing_seed{seed}.json",
             {
                 "seed": seed,
                 "best_success": best_success,
@@ -132,7 +136,7 @@ def _train_seed(
                 "history": history,
             },
         )
-        _plot(history, outputs_dir / f"ppo_seed{seed}.png", seed)
+        _plot(history, outputs_dir / f"ppo_3d_bearing_seed{seed}.png", seed)
     return {
         "seed": seed,
         "best_success": best_success,
@@ -142,8 +146,13 @@ def _train_seed(
     }
 
 
+def _make_env(forbidden: tuple = ()) -> NavEnv:
+    """The 3D room and 48-beam sensor. The 2D checkpoint stays in ppo_best.zip."""
+    return NavEnv(scene=experiment_room(), forbidden=forbidden, sensor_sigma=0.05)
+
+
 def _validate(model, validation: list) -> dict[str, float]:
-    records = run_trials(model, validation, lambda _trial: GroundTruthSource())
+    records = run_trials(model, validation, lambda _trial: GroundTruthSource(), env=_make_env())
     summary = summarize(records)
     return {
         "success_rate": float(summary["success_rate"]),

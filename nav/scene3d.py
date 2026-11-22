@@ -83,6 +83,19 @@ class Scene3D:
                 return True
         return False
 
+    def body_gap(self, x: float, y: float, radius: float, body_height: float) -> float:
+        """Meters between the cylinder and the nearest box the body can touch."""
+        if radius < 0 or body_height <= 0:
+            raise ValueError("radius must be non-negative and body height positive")
+        gap = float("inf")
+        for box in self.boxes:
+            if box.zmax <= 0.0 or box.zmin >= body_height:
+                continue
+            nearest_x = min(max(x, box.xmin), box.xmax)
+            nearest_y = min(max(y, box.ymin), box.ymax)
+            gap = min(gap, float(np.hypot(x - nearest_x, y - nearest_y)) - radius)
+        return gap
+
     def drive(
         self,
         state: RobotState,

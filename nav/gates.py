@@ -27,9 +27,11 @@ def run_gates(
     sensor_sigma: float = 0.05,
     odom_sigma_v: float = 0.05,
     odom_sigma_omega: float = 0.05,
+    env: NavEnv | None = None,
 ) -> dict:
     """Score the frozen policy once. The test trips are not used to choose it."""
-    env = NavEnv(sensor_sigma=sensor_sigma)
+    if env is None:
+        env = NavEnv(sensor_sigma=sensor_sigma)
     ground_truth = run_trials(
         policy,
         test_trials,

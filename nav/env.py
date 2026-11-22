@@ -1,16 +1,23 @@
 """Point-goal navigation used to train and freeze one PPO policy.
 
-Observation, in order:
+The 2D room observation, in order:
     estimated x / width, estimated y / height, cos(yaw), sin(yaw),
     goal x / width, goal y / height,
     distance to the goal / map diagonal,
     cos(bearing), sin(bearing),
     range readings / max_range.
 
+The 3D room observation keeps the goal arrow and the laser only:
+    distance to the goal / map diagonal,
+    cos(bearing), sin(bearing),
+    range readings / max_range.
+
 Bearing and distance are computed from the estimated pose, so a worse pose
-source points the robot the wrong way. The range readings always come from the
-true pose: the sensor measures the room. Reward uses the true distance. A crash
-or a reached goal ends the episode.
+source points the robot the wrong way. Absolute coordinates are left out of
+the 3D observation, because a long laser scan plus the goal's coordinates lets
+the policy ignore that arrow. The range readings always come from the true
+pose: the sensor measures the room. Reward uses the true distance. A crash or
+a reached goal ends the episode.
 """
 
 from __future__ import annotations
@@ -26,7 +33,9 @@ from gymnasium import spaces
 from nav.grid import OccupancyGrid, make_room
 from nav.pose import GroundTruthSource, PoseSource
 from nav.robot import RobotState, move
+from nav.scene3d import Scene3D
 from nav.sensor import scan
+from nav.sensor3d import RangeSensor3D
 
 
 def experiment_room() -> OccupancyGrid:
@@ -53,7 +62,42 @@ def build_observation(
     """Policy input from an estimated pose, a known goal, and true ranges."""
     width = grid.width * grid.resolution
     height = grid.height * grid.resolution
-    diagonal = math.hypot(width, height)
+    return _pose_and_ranges(estimate, goal_x, goal_y, ranges, width, height, max_range)
+
+
+def build_bearing_observation(
+    estimate: RobotState,
+    goal_x: float,
+    goal_y: float,
+    ranges: np.ndarray,
+    width: float,
+    depth: float,
+    max_range: float,
+) -> np.ndarray:
+    """Distance and bearing from the estimate, then the true range scan."""
+    diagonal = math.hypot(width, depth)
+    dx = goal_x - estimate.x
+    dy = goal_y - estimate.y
+    dist = math.hypot(dx, dy)
+    bearing = math.atan2(dy, dx) - estimate.yaw
+    features = np.array(
+        [dist / diagonal, math.cos(bearing), math.sin(bearing)],
+        dtype=np.float32,
+    )
+    normalized = np.asarray(ranges, dtype=np.float32) / np.float32(max_range)
+    return np.concatenate([features, normalized])
+
+
+def _pose_and_ranges(
+    estimate: RobotState,
+    goal_x: float,
+    goal_y: float,
+    ranges: np.ndarray,
+    width: float,
+    depth: float,
+    max_range: float,
+) -> np.ndarray:
+    diagonal = math.hypot(width, depth)
     dx = goal_x - estimate.x
     dy = goal_y - estimate.y
     dist = math.hypot(dx, dy)
@@ -61,11 +105,11 @@ def build_observation(
     features = np.array(
         [
             estimate.x / width,
-            estimate.y / height,
+            estimate.y / depth,
             math.cos(estimate.yaw),
             math.sin(estimate.yaw),
             goal_x / width,
-            goal_y / height,
+            goal_y / depth,
             dist / diagonal,
             math.cos(bearing),
             math.sin(bearing),
@@ -85,8 +129,10 @@ class NavEnv(gym.Env):
         self,
         grid: OccupancyGrid | None = None,
         pose_source: PoseSource | None = None,
+        scene: Scene3D | None = None,
         *,
         radius: float = 0.2,
+        body_height: float = 0.45,
         dt: float = 0.1,
         v_max: float = 0.8,
         omega_max: float = 1.5,
@@ -103,9 +149,17 @@ class NavEnv(gym.Env):
         forbidden: tuple[tuple[float, float, float, float], ...] = (),
     ) -> None:
         super().__init__()
-        self.grid = grid if grid is not None else experiment_room()
+        self.scene = scene
+        self.sensor: RangeSensor3D | None = None
+        if scene is not None:
+            self.grid = None
+            self.sensor = RangeSensor3D(scene, sigma=sensor_sigma)
+            n_beams = self.sensor.n_beams
+        else:
+            self.grid = grid if grid is not None else experiment_room()
         self.pose_source = pose_source if pose_source is not None else GroundTruthSource()
         self.radius = radius
+        self.body_height = body_height
         self.dt = dt
         self.v_max = v_max
         self.omega_max = omega_max
@@ -121,10 +175,11 @@ class NavEnv(gym.Env):
         self.sensor_sigma = sensor_sigma
         self.forbidden = forbidden
 
+        n_pose = 3 if scene is not None else 9
         self.observation_space = spaces.Box(
             low=-5.0,
             high=5.0,
-            shape=(9 + n_beams,),
+            shape=(n_pose + n_beams,),
             dtype=np.float32,
         )
         self.action_space = spaces.Box(
@@ -159,6 +214,9 @@ class NavEnv(gym.Env):
         else:
             sensor_seed = int(self.np_random.integers(0, 2**31 - 1))
         self._sensor_rng = np.random.default_rng(sensor_seed)
+        if self.sensor is not None:
+            self.sensor.sigma = self.sensor_sigma
+            self.sensor.rng = self._sensor_rng
         self.steps = 0
         ranges = self._sense()
         started = time.perf_counter()
@@ -176,9 +234,14 @@ class NavEnv(gym.Env):
         omega = float(np.clip(command[1], self.action_space.low[1], self.action_space.high[1]))
         clipped = np.array([v, omega], dtype=np.float32)
         previous = self._goal_dist()
-        self.state, collided = move(
-            self.state, v, omega, dt=self.dt, grid=self.grid, radius=self.radius
-        )
+        if self.scene is not None:
+            self.state, collided = self.scene.drive(
+                self.state, v, omega, dt=self.dt, radius=self.radius, body_height=self.body_height
+            )
+        else:
+            self.state, collided = move(
+                self.state, v, omega, dt=self.dt, grid=self.grid, radius=self.radius
+            )
         ranges = self._sense()
         started = time.perf_counter()
         if self.pose_source.uses_true_pose:
@@ -198,7 +261,23 @@ class NavEnv(gym.Env):
         observation = self._observe(ranges)
         return observation, float(reward), terminated, truncated, self._info(update_s, collided, success)
 
+    def body_gap(self, x: float, y: float) -> float:
+        """Clearance between the body and the nearest obstacle it can touch."""
+        if self.scene is not None:
+            return self.scene.body_gap(x, y, self.radius, self.body_height)
+        return self.grid.distance_to_occupied(x, y) - self.radius
+
     def _observe(self, ranges: np.ndarray) -> np.ndarray:
+        if self.scene is not None:
+            return build_bearing_observation(
+                self.estimate,
+                self.goal_x,
+                self.goal_y,
+                ranges,
+                self.scene.width,
+                self.scene.depth,
+                self.max_range,
+            )
         return build_observation(
             self.estimate,
             self.goal_x,
@@ -209,6 +288,8 @@ class NavEnv(gym.Env):
         )
 
     def _sense(self) -> np.ndarray:
+        if self.sensor is not None:
+            return self.sensor.measure(self.state.x, self.state.y, self.state.yaw).astype(np.float32)
         ranges = scan(
             self.grid,
             self.state.x,
@@ -263,16 +344,28 @@ class NavEnv(gym.Env):
         for _ in range(1000):
             x = float(self.np_random.uniform(x0, x1))
             y = float(self.np_random.uniform(y0, y1))
-            if not self.grid.in_collision(x, y, self.radius):
+            if self._free(x, y):
                 return x, y
         raise RuntimeError("could not sample a free pose")
 
+    def _free(self, x: float, y: float) -> bool:
+        if self.scene is not None:
+            return not self.scene.collides(x, y, self.radius, self.body_height)
+        return not self.grid.in_collision(x, y, self.radius)
+
     def _free_bounds(self) -> tuple[float, float, float, float]:
-        margin = self.radius + self.grid.resolution
-        x0 = self.grid.origin_x + margin
-        y0 = self.grid.origin_y + margin
-        x1 = self.grid.origin_x + self.grid.width * self.grid.resolution - margin
-        y1 = self.grid.origin_y + self.grid.height * self.grid.resolution - margin
+        if self.scene is not None:
+            margin = self.radius
+            x0 = margin
+            y0 = margin
+            x1 = self.scene.width - margin
+            y1 = self.scene.depth - margin
+        else:
+            margin = self.radius + self.grid.resolution
+            x0 = self.grid.origin_x + margin
+            y0 = self.grid.origin_y + margin
+            x1 = self.grid.origin_x + self.grid.width * self.grid.resolution - margin
+            y1 = self.grid.origin_y + self.grid.height * self.grid.resolution - margin
         if x1 <= x0 or y1 <= y0:
             raise ValueError("room is too small for the robot radius")
         return x0, y0, x1, y1
