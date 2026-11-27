@@ -1,7 +1,8 @@
-"""Train one PPO policy on the 3D room and keep the best validation checkpoint.
+"""Train PPO policies that see the goal arrow plus a short laser.
 
-The 3D observation is the goal arrow plus the 48-beam laser. Checkpoints go to
-ppo_3d_bearing_*.zip so the earlier 57-input policy in ppo_3d_best.zip stays put.
+The sensor still measures 6 m, and that full scan is what a pose source
+receives. The policy's copy is clipped to 1 m, 2 m, or 3 m. Each range keeps
+its own checkpoint. The 6 m policy in ppo_3d_bearing_best.zip is left alone.
 
 The 30 test trips are scored only after a seed reaches 80% on the 20 validation
 trips. A second seed is trained only when the first misses that bar. The latest
@@ -37,6 +38,7 @@ from nav.trials import load_or_create_trials
 
 ACTOR_ARCH = [64, 64]
 VALIDATION_GATE = 0.8
+POLICY_RANGES = (1.0, 2.0, 3.0)
 
 
 def main() -> None:
@@ -50,45 +52,94 @@ def main() -> None:
         trial.forbidden_key() for trial in trials["validation"] + trials["test"]
     )
 
-    first = _train_seed(args, 0, trials["validation"], forbidden, models_dir, outputs_dir)
+    reports = []
+    for policy_range in args.ranges:
+        report = _run_range(
+            args, policy_range, trials, forbidden, models_dir, outputs_dir
+        )
+        reports.append(report)
+        chosen = _choose(reports)
+        _write(
+            outputs_dir / "gates_3d_ranges.json",
+            {"ranges": reports, "chosen_tag": None if chosen is None else chosen["tag"]},
+        )
+
+    chosen = _choose(reports)
+    if chosen is None:
+        print("no laser range passed the three gates", flush=True)
+        for report in reports:
+            _print_range(report)
+        return
+
+    frozen = models_dir / "ppo_3d_short_best.zip"
+    shutil.copyfile(chosen["frozen"], frozen)
+    print(f"chosen={chosen['tag']} frozen={frozen}", flush=True)
+
+
+def _run_range(
+    args: argparse.Namespace,
+    policy_range: float,
+    trials: dict,
+    forbidden: tuple,
+    models_dir: Path,
+    outputs_dir: Path,
+) -> dict:
+    tag = _tag(policy_range)
+    print(f"{tag}: policy laser {policy_range:.1f} m", flush=True)
+    first = _train_seed(
+        args, 0, policy_range, tag, trials["validation"], forbidden, models_dir, outputs_dir
+    )
     chosen = first if first["best_success"] >= VALIDATION_GATE else None
     second = None
     if chosen is None and not args.one_seed:
-        print("validation stayed under 80%; training seed 1", flush=True)
-        second = _train_seed(args, 1, trials["validation"], forbidden, models_dir, outputs_dir)
+        print(f"{tag}: validation stayed under 80%; training seed 1", flush=True)
+        second = _train_seed(
+            args, 1, policy_range, tag, trials["validation"], forbidden, models_dir, outputs_dir
+        )
         if second["best_success"] >= VALIDATION_GATE:
             chosen = second
 
-    report = {"seed0": first, "seed1": second, "validated_seed": None if chosen is None else chosen["seed"]}
+    report = {
+        "tag": tag,
+        "policy_range": policy_range,
+        "seed0": first,
+        "seed1": second,
+        "validated_seed": None if chosen is None else chosen["seed"],
+    }
     if chosen is None:
         report["test_scored"] = False
         report["ready_for_particle_filter"] = False
-        _write(outputs_dir / "gates_3d_bearing.json", report)
-        print("validation gate not met; test trips were not scored", flush=True)
-        return
+        _write(outputs_dir / f"gates_3d_{tag}.json", report)
+        print(f"{tag}: validation gate not met; test trips were not scored", flush=True)
+        return report
 
-    frozen = models_dir / "ppo_3d_bearing_best.zip"
+    frozen = models_dir / f"ppo_3d_{tag}_best.zip"
     shutil.copyfile(chosen["best_path"], frozen)
+    report["frozen"] = str(frozen)
     report["validated_seed"] = chosen["seed"]
     report["test_scored"] = True
     if args.gates:
         model = PPO.load(frozen, device="cpu")
-        gates = run_gates(model, trials["test"], env=_make_env())
+        gates = run_gates(model, trials["test"], env=_make_env(policy_range=policy_range))
         report.update(gates)
-        _write(outputs_dir / "gates_3d_bearing.json", report)
+        _write(outputs_dir / f"gates_3d_{tag}.json", report)
+        print(f"{tag}:", flush=True)
         _print_gates(report)
-    print(f"frozen={frozen}", flush=True)
+    print(f"{tag}: frozen={frozen}", flush=True)
+    return report
 
 
 def _train_seed(
     args: argparse.Namespace,
     seed: int,
+    policy_range: float,
+    tag: str,
     validation: list,
     forbidden: tuple,
     models_dir: Path,
     outputs_dir: Path,
 ) -> dict:
-    env = Monitor(_make_env(forbidden))
+    env = Monitor(_make_env(forbidden, policy_range))
     model = PPO(
         "MlpPolicy",
         env,
@@ -105,20 +156,20 @@ def _train_seed(
     best_success = -1.0
     best_dist = float("inf")
     history: list[dict] = []
-    best_path = models_dir / f"ppo_3d_bearing_best_seed{seed}.zip"
-    last_path = models_dir / f"ppo_3d_bearing_last_seed{seed}.zip"
+    best_path = models_dir / f"ppo_3d_{tag}_best_seed{seed}.zip"
+    last_path = models_dir / f"ppo_3d_{tag}_last_seed{seed}.zip"
     trained = 0
     while trained < args.timesteps:
         chunk = min(args.chunk, args.timesteps - trained)
-        print(f"seed {seed}: training {chunk} steps", flush=True)
+        print(f"{tag} seed {seed}: training {chunk} steps", flush=True)
         model.learn(total_timesteps=chunk, reset_num_timesteps=False, progress_bar=False)
         trained += chunk
         model.save(last_path.with_suffix(""))
-        score = _validate(model, validation)
+        score = _validate(model, validation, policy_range)
         row = {"timesteps": int(model.num_timesteps), **score}
         history.append(row)
         print(
-            f"seed {seed} steps={row['timesteps']} "
+            f"{tag} seed {seed} steps={row['timesteps']} "
             f"success={row['success_rate']:.2f} dist={row['mean_final_dist']:.2f}",
             flush=True,
         )
@@ -126,19 +177,21 @@ def _train_seed(
             best_success = float(row["success_rate"])
             best_dist = float(row["mean_final_dist"])
             model.save(best_path.with_suffix(""))
-            print(f"seed {seed}: new best checkpoint", flush=True)
+            print(f"{tag} seed {seed}: new best checkpoint", flush=True)
         _write(
-            outputs_dir / f"ppo_3d_bearing_seed{seed}.json",
+            outputs_dir / f"ppo_3d_{tag}_seed{seed}.json",
             {
                 "seed": seed,
+                "policy_range": policy_range,
                 "best_success": best_success,
                 "best_dist": best_dist,
                 "history": history,
             },
         )
-        _plot(history, outputs_dir / f"ppo_3d_bearing_seed{seed}.png", seed)
+        _plot(history, outputs_dir / f"ppo_3d_{tag}_seed{seed}.png", tag, seed)
     return {
         "seed": seed,
+        "policy_range": policy_range,
         "best_success": best_success,
         "best_dist": best_dist,
         "best_path": str(best_path),
@@ -146,13 +199,23 @@ def _train_seed(
     }
 
 
-def _make_env(forbidden: tuple = ()) -> NavEnv:
-    """The 3D room and 48-beam sensor. The 2D checkpoint stays in ppo_best.zip."""
-    return NavEnv(scene=experiment_room(), forbidden=forbidden, sensor_sigma=0.05)
+def _make_env(forbidden: tuple = (), policy_range: float = 2.0) -> NavEnv:
+    """The 3D room. The policy laser is clipped. The pose source still gets 6 m."""
+    return NavEnv(
+        scene=experiment_room(),
+        forbidden=forbidden,
+        sensor_sigma=0.05,
+        policy_range=policy_range,
+    )
 
 
-def _validate(model, validation: list) -> dict[str, float]:
-    records = run_trials(model, validation, lambda _trial: GroundTruthSource(), env=_make_env())
+def _validate(model, validation: list, policy_range: float) -> dict[str, float]:
+    records = run_trials(
+        model,
+        validation,
+        lambda _trial: GroundTruthSource(),
+        env=_make_env(policy_range=policy_range),
+    )
     summary = summarize(records)
     return {
         "success_rate": float(summary["success_rate"]),
@@ -162,13 +225,27 @@ def _validate(model, validation: list) -> dict[str, float]:
     }
 
 
+def _choose(reports: list[dict]) -> dict | None:
+    """Prefer the range whose wrong pose hurts the most, once every gate passes."""
+    ready = [report for report in reports if report.get("ready_for_particle_filter")]
+    if not ready:
+        return None
+    return max(
+        ready,
+        key=lambda report: (
+            float(report["pose_drop"]),
+            float(report["ground_truth"]["success_rate"]),
+        ),
+    )
+
+
 def _better(success: float, dist: float, best_success: float, best_dist: float) -> bool:
     if success > best_success + 1e-9:
         return True
     return abs(success - best_success) <= 1e-9 and dist < best_dist - 1e-9
 
 
-def _plot(history: list[dict], path: Path, seed: int) -> None:
+def _plot(history: list[dict], path: Path, tag: str, seed: int) -> None:
     fig, ax = plt.subplots(figsize=(6.2, 3.6))
     ax.plot(
         [row["timesteps"] for row in history],
@@ -180,7 +257,7 @@ def _plot(history: list[dict], path: Path, seed: int) -> None:
     ax.set_ylim(0.0, 1.0)
     ax.set_xlabel("environment steps")
     ax.set_ylabel("validation success")
-    ax.set_title(f"PPO seed {seed}")
+    ax.set_title(f"PPO {tag} seed {seed}")
     ax.legend(frameon=False)
     fig.tight_layout()
     fig.savefig(path, dpi=140)
@@ -203,6 +280,21 @@ def _print_gates(report: dict) -> None:
     print(f"ready_for_particle_filter={report['ready_for_particle_filter']}", flush=True)
 
 
+def _print_range(report: dict) -> None:
+    success = report["seed0"]["best_success"]
+    if report.get("seed1") is not None:
+        success = max(success, report["seed1"]["best_success"])
+    print(
+        f"{report['tag']}: validation={success:.2f} "
+        f"ready={report.get('ready_for_particle_filter', False)}",
+        flush=True,
+    )
+
+
+def _tag(policy_range: float) -> str:
+    return f"laser{policy_range:g}m"
+
+
 def _write(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
 
@@ -211,6 +303,7 @@ def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train the frozen PPO navigation policy.")
     parser.add_argument("--timesteps", type=int, default=400_000)
     parser.add_argument("--chunk", type=int, default=20_000)
+    parser.add_argument("--ranges", type=float, nargs="+", default=list(POLICY_RANGES))
     parser.add_argument("--one-seed", action="store_true")
     parser.add_argument("--no-gates", action="store_true")
     args = parser.parse_args()

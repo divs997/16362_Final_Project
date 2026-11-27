@@ -32,11 +32,15 @@ class ParticleFilter:
         init_sigma_yaw: float = 0.10,
         radius: float = 0.2,
         body_height: float = 0.45,
+        likelihood: str = "sum",
     ) -> None:
         if n_particles < 1:
             raise ValueError("n_particles must be positive")
         if sigma_v < 0 or sigma_omega < 0 or init_sigma_xy < 0 or init_sigma_yaw < 0:
             raise ValueError("noise must be non-negative")
+        if likelihood not in ("sum", "mean"):
+            raise ValueError("likelihood must be 'sum' or 'mean'")
+        self.likelihood = likelihood
         self.sensor = sensor
         self.n_particles = int(n_particles)
         self.sigma_v = float(sigma_v)
@@ -127,7 +131,10 @@ class ParticleFilter:
         predicted = self.sensor.scan(self.particles[:, 0], self.particles[:, 1], self.particles[:, 2])
         sigma = max(self.sensor.sigma, 1e-6)
         residual = predicted - measured
-        log_w = -0.5 * np.sum(residual * residual, axis=1) / (sigma * sigma)
+        squared = np.sum(residual * residual, axis=1)
+        if self.likelihood == "mean":
+            squared = squared / float(measured.shape[0])
+        log_w = -0.5 * squared / (sigma * sigma)
         log_w -= np.max(log_w)
         weights = np.exp(log_w)
         total = float(np.sum(weights))

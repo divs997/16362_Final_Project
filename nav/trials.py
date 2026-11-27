@@ -133,12 +133,62 @@ def _sample_xy(grid: OccupancyGrid, radius: float, rng: np.random.Generator) -> 
     raise RuntimeError("could not sample a free pose")
 
 
+def generate_disjoint_trials(
+    existing: list[Trial],
+    n: int = 30,
+    seed: int = 3621,
+    min_separation: float = 4.0,
+    near_m: float = 1.0,
+) -> list[Trial]:
+    """Draw trips that are not the same pair as a saved trip or each other.
+
+    A pair is the same when its start and its goal are both within ``near_m``.
+    The confirmatory exam uses 1 m so it is not a repeat of ``data/trials.json``.
+    """
+    if n < 1:
+        raise ValueError("n must be positive")
+    if near_m <= 0:
+        raise ValueError("near_m must be positive")
+    room = experiment_room()
+    rng = np.random.default_rng(seed)
+    accepted: list[Trial] = []
+    occupied = list(existing)
+    for _ in range(n * 400):
+        if len(accepted) >= n:
+            break
+        start_x, start_y = _sample_xy(room, 0.2, rng)
+        goal_x, goal_y = _sample_xy(room, 0.2, rng)
+        if math.hypot(goal_x - start_x, goal_y - start_y) < min_separation:
+            continue
+        if _near_existing(occupied, start_x, start_y, goal_x, goal_y, near_m=near_m):
+            continue
+        trial = Trial(
+            start_x=start_x,
+            start_y=start_y,
+            start_yaw=float(rng.uniform(-math.pi, math.pi)),
+            goal_x=goal_x,
+            goal_y=goal_y,
+            sensor_seed=int(rng.integers(0, 2**31 - 1)),
+            odom_seed=int(rng.integers(0, 2**31 - 1)),
+        )
+        accepted.append(trial)
+        occupied.append(trial)
+    if len(accepted) < n:
+        raise RuntimeError(f"only sampled {len(accepted)} of {n} confirmatory trips")
+    return accepted
+
+
 def _near_existing(
-    accepted: list[Trial], start_x: float, start_y: float, goal_x: float, goal_y: float
+    accepted: list[Trial],
+    start_x: float,
+    start_y: float,
+    goal_x: float,
+    goal_y: float,
+    near_m: float = 0.5,
 ) -> bool:
     for trial in accepted:
-        start_near = math.hypot(start_x - trial.start_x, start_y - trial.start_y) < 0.5
-        goal_near = math.hypot(goal_x - trial.goal_x, goal_y - trial.goal_y) < 0.5
+        start_near = math.hypot(start_x - trial.start_x, start_y - trial.start_y) < near_m
+        goal_near = math.hypot(goal_x - trial.goal_x, goal_y - trial.goal_y) < near_m
         if start_near and goal_near:
             return True
     return False

@@ -138,3 +138,43 @@ def run_drive(drive: Drive, scene: Scene3D | None = None) -> DriveTrace:
         pf_error.append(math.hypot(estimate.x - true.x, estimate.y - true.y))
         odom_error.append(math.hypot(dead.x - true.x, dead.y - true.y))
     return DriveTrace(drive, true_poses, estimates, dead_poses, clouds, hits, pf_error, odom_error)
+
+
+def neff_trace(drive: Drive, n_particles: int, likelihood: str = "sum") -> dict[str, float | str | int]:
+    """Mean pre-resample effective sample size along one scripted drive.
+
+    The particle clouds are not stored. ``n_eff`` is read after the sensor
+    update and before resampling puts the weights back to uniform.
+    """
+    scene = experiment_room()
+    sensor = RangeSensor3D(scene, sigma=0.05, seed=drive.sensor_seed)
+    particle_filter = ParticleFilter(
+        sensor,
+        n_particles=n_particles,
+        seed=drive.filter_seed,
+        sigma_v=drive.sigma_v,
+        sigma_omega=drive.sigma_omega,
+        init_sigma_xy=drive.init_sigma_xy,
+        init_sigma_yaw=drive.init_sigma_yaw,
+        radius=RADIUS,
+        body_height=BODY_HEIGHT,
+        likelihood=likelihood,
+    )
+    action = np.array([drive.v, drive.omega], dtype=np.float64)
+    true = drive.start
+    particle_filter.reset(drive.start)
+    values: list[float] = []
+    for _ in range(drive.steps):
+        true, _hit = scene.drive(
+            true, drive.v, drive.omega, drive.dt, radius=RADIUS, body_height=BODY_HEIGHT
+        )
+        ranges = sensor.measure(true.x, true.y, true.yaw)
+        particle_filter.step(action, ranges, drive.dt)
+        values.append(float(particle_filter.n_eff))
+    return {
+        "drive": drive.name,
+        "n_particles": int(n_particles),
+        "likelihood": likelihood,
+        "mean_neff": float(np.mean(values)),
+        "min_neff": float(np.min(values)),
+    }

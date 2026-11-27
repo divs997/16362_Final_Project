@@ -6,7 +6,7 @@ import torch
 
 from nav.env import NavEnv, build_observation, experiment_room
 from nav.grid import make_room
-from nav.pose import GroundTruthSource, NoisyPoseSource, OdometrySource
+from nav.pose import GroundTruthSource, NoisyPoseSource, OdometrySource, PersistentBiasSource
 from nav.robot import RobotState
 from nav.sensor import scan
 from nav.weights import actor_change, select_actor
@@ -166,6 +166,24 @@ class PoseSourceTest(unittest.TestCase):
         self.assertFalse(
             all(pose.x == again.x and pose.y == again.y for pose, again in zip(left, different))
         )
+
+    def test_a_persistent_bias_holds_one_offset(self) -> None:
+        source = PersistentBiasSource(0.5, 0.4, seed=3)
+        start = RobotState(1.0, 1.0, 0.2)
+        first = source.reset(start)
+        again = PersistentBiasSource(0.5, 0.4, seed=3)
+        self.assertEqual(again.reset(start), first)
+        moved = RobotState(1.4, 1.2, 0.5)
+        source.inform_true(moved)
+        second = source.step(np.zeros(2), np.zeros(4), 0.1)
+        self.assertAlmostEqual(second.x - moved.x, first.x - start.x)
+        self.assertAlmostEqual(second.y - moved.y, first.y - start.y)
+        self.assertAlmostEqual(
+            math.atan2(math.sin(second.yaw - moved.yaw), math.cos(second.yaw - moved.yaw)),
+            math.atan2(math.sin(first.yaw - start.yaw), math.cos(first.yaw - start.yaw)),
+        )
+        exact = PersistentBiasSource(0.0, 0.0, seed=1)
+        self.assertEqual(exact.reset(start), start)
 
     def test_zero_pose_noise_matches_the_truth(self) -> None:
         source = NoisyPoseSource(0.0, 0.0, seed=1)

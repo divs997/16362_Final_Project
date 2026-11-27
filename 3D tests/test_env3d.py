@@ -4,8 +4,19 @@ import unittest
 import numpy as np
 
 from nav.env import NavEnv, build_bearing_observation
+from nav.pose import GroundTruthSource
 from nav.robot import RobotState
 from nav.scene3d import experiment_room
+
+
+class _RecordingSource(GroundTruthSource):
+    def __init__(self) -> None:
+        super().__init__()
+        self.seen: np.ndarray | None = None
+
+    def step(self, action: np.ndarray, ranges: np.ndarray, dt: float) -> RobotState:
+        self.seen = np.array(ranges, copy=True)
+        return super().step(action, ranges, dt)
 
 
 class NavEnv3DTest(unittest.TestCase):
@@ -42,6 +53,24 @@ class NavEnv3DTest(unittest.TestCase):
         self.assertFalse(np.allclose(true[:3], wrong[:3]))
         self.assertAlmostEqual(float(turned[1]), 0.0, places=5)
         self.assertAlmostEqual(float(turned[2]), -1.0, places=5)
+
+    def test_a_short_laser_clips_the_policy_view_only(self) -> None:
+        source = _RecordingSource()
+        env = NavEnv(
+            scene=experiment_room(),
+            pose_source=source,
+            sensor_sigma=0.0,
+            policy_range=2.0,
+        )
+        observation, _ = env.reset(
+            options={"start": RobotState(1.0, 6.5, 0.0), "goal": (8.0, 6.5), "sensor_seed": 1}
+        )
+        raw = np.asarray(env.sensor.scan(1.0, 6.5, 0.0))
+        self.assertGreater(float(np.max(raw)), 2.0)
+        np.testing.assert_allclose(observation[3:], np.minimum(raw, 2.0) / 2.0, atol=1e-6)
+        env.step(np.zeros(2, dtype=np.float32))
+        self.assertIsNotNone(source.seen)
+        self.assertGreater(float(np.max(source.seen)), 2.0)
 
     def test_the_body_drives_under_the_board(self) -> None:
         self.env.reset(

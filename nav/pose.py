@@ -87,6 +87,48 @@ class OdometrySource(PoseSource):
         return self.pose
 
 
+class PersistentBiasSource(PoseSource):
+    """True pose plus one Gaussian offset chosen at reset and held for the trip.
+
+    The jitter source draws a new error every step, and those errors cancel.
+    This source is the error a stuck estimate makes: the same mistake on every
+    step. Zero noise returns the true pose and does not draw.
+    """
+
+    uses_true_pose = True
+
+    def __init__(self, sigma_xy: float, sigma_yaw: float, seed: int) -> None:
+        if sigma_xy < 0 or sigma_yaw < 0:
+            raise ValueError("pose noise must be non-negative")
+        self.sigma_xy = sigma_xy
+        self.sigma_yaw = sigma_yaw
+        self.rng = np.random.default_rng(seed)
+        self._pose = RobotState(0.0, 0.0, 0.0)
+        self.bias_x = 0.0
+        self.bias_y = 0.0
+        self.bias_yaw = 0.0
+
+    def reset(self, start: RobotState) -> RobotState:
+        self._pose = start
+        self.bias_x = float(self.rng.normal(0.0, self.sigma_xy)) if self.sigma_xy > 0 else 0.0
+        self.bias_y = float(self.rng.normal(0.0, self.sigma_xy)) if self.sigma_xy > 0 else 0.0
+        self.bias_yaw = float(self.rng.normal(0.0, self.sigma_yaw)) if self.sigma_yaw > 0 else 0.0
+        return self._apply(start)
+
+    def inform_true(self, true_pose: RobotState) -> None:
+        self._pose = true_pose
+
+    def step(self, action: np.ndarray, ranges: np.ndarray, dt: float) -> RobotState:
+        return self._apply(self._pose)
+
+    def _apply(self, pose: RobotState) -> RobotState:
+        return RobotState(
+            pose.x + self.bias_x,
+            pose.y + self.bias_y,
+            math.atan2(math.sin(pose.yaw + self.bias_yaw), math.cos(pose.yaw + self.bias_yaw)),
+        )
+
+
 class NoisyPoseSource(PoseSource):
     """True pose plus independent Gaussian noise. Used only for the sensitivity gate."""
 

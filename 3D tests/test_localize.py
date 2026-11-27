@@ -89,6 +89,19 @@ class ParticleTest(unittest.TestCase):
         self.assertLess(math.hypot(estimate.x - start.x, estimate.y - start.y), 0.15)
         self.assertTrue(np.all(np.linalg.norm(pf.particles[:, :2] - np.array([start.x, start.y]), axis=1) < 1.0))
 
+    def test_mean_likelihood_keeps_a_second_guess_alive(self) -> None:
+        sensor = RangeSensor3D(Scene3D(8.0, 8.0, 2.5), sigma=0.05, seed=0)
+        measured = sensor.scan(2.0, 2.0, 0.0)
+        alive = {}
+        for mode in ("sum", "mean"):
+            particle_filter = ParticleFilter(sensor, n_particles=2, seed=1, likelihood=mode)
+            particle_filter.particles[0] = (2.0, 2.0, 0.0)
+            particle_filter.particles[1] = (2.05, 2.0, 0.0)
+            particle_filter._weight(measured)
+            alive[mode] = particle_filter.n_eff
+        self.assertLess(alive["sum"], 1.05)
+        self.assertGreater(alive["mean"], alive["sum"])
+
     def test_source_ignores_the_true_pose(self) -> None:
         sensor = RangeSensor3D(experiment_room(), sigma=0.05, seed=4)
         source = ParticleFilterSource(ParticleFilter(sensor, n_particles=40, seed=5))

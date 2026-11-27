@@ -12,6 +12,9 @@ The 3D room observation keeps the goal arrow and the laser only:
     cos(bearing), sin(bearing),
     range readings / max_range.
 
+A policy range shorter than the sensor clips those readings. The pose source
+still receives the full scan, so a particle filter can localize with it.
+
 Bearing and distance are computed from the estimated pose, so a worse pose
 source points the robot the wrong way. Absolute coordinates are left out of
 the 3D observation, because a long laser scan plus the goal's coordinates lets
@@ -139,6 +142,7 @@ class NavEnv(gym.Env):
         n_beams: int = 16,
         fov: float = 2.0 * math.pi,
         max_range: float = 6.0,
+        policy_range: float | None = None,
         goal_radius: float = 0.4,
         min_goal_dist: float = 4.0,
         max_steps: int = 250,
@@ -153,7 +157,7 @@ class NavEnv(gym.Env):
         self.sensor: RangeSensor3D | None = None
         if scene is not None:
             self.grid = None
-            self.sensor = RangeSensor3D(scene, sigma=sensor_sigma)
+            self.sensor = RangeSensor3D(scene, sigma=sensor_sigma, max_range=max_range)
             n_beams = self.sensor.n_beams
         else:
             self.grid = grid if grid is not None else experiment_room()
@@ -165,7 +169,10 @@ class NavEnv(gym.Env):
         self.omega_max = omega_max
         self.n_beams = n_beams
         self.fov = fov
+        if policy_range is not None and (policy_range <= 0.0 or policy_range > max_range):
+            raise ValueError("policy_range must be positive and no larger than max_range")
         self.max_range = max_range
+        self.policy_range = None if policy_range is None else float(policy_range)
         self.goal_radius = goal_radius
         self.min_goal_dist = min_goal_dist
         self.max_steps = max_steps
@@ -268,24 +275,32 @@ class NavEnv(gym.Env):
         return self.grid.distance_to_occupied(x, y) - self.radius
 
     def _observe(self, ranges: np.ndarray) -> np.ndarray:
+        seen, scale = self._policy_scan(ranges)
         if self.scene is not None:
             return build_bearing_observation(
                 self.estimate,
                 self.goal_x,
                 self.goal_y,
-                ranges,
+                seen,
                 self.scene.width,
                 self.scene.depth,
-                self.max_range,
+                scale,
             )
         return build_observation(
             self.estimate,
             self.goal_x,
             self.goal_y,
-            ranges,
+            seen,
             self.grid,
-            self.max_range,
+            scale,
         )
+
+    def _policy_scan(self, ranges: np.ndarray) -> tuple[np.ndarray, float]:
+        """Ranges the policy sees. The pose source keeps the unclipped scan."""
+        if self.policy_range is None:
+            return ranges, self.max_range
+        clipped = np.minimum(np.asarray(ranges, dtype=np.float32), np.float32(self.policy_range))
+        return clipped, self.policy_range
 
     def _sense(self) -> np.ndarray:
         if self.sensor is not None:
