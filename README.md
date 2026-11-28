@@ -8,53 +8,40 @@ Private course project. It builds on the 16-362 assignment code, so this reposit
 
 How does particle count change localization accuracy, and how does that accuracy change the navigation performance of one fixed policy?
 
-## Split
+## Contributions
 
-Divya owns the 2D testbed and the navigation policy. Daphne owns the 3D room, the 3D range sensor, and the particle filter. The policy is trained once with the true pose and then frozen. Later experiments only swap where the pose comes from.
+Divya owns the driver. Daphne owns the room and the location guess. The policies are trained with the true pose and then frozen. Localization runs swap only where the pose comes from.
 
-| Piece | Owner |
-| --- | --- |
-| 2D occupancy grid, 2D range sensor, kinematic step | Divya |
-| Gym environment, reward, PPO training | Divya |
-| Ground-truth and odometry pose sources | Divya |
-| Frozen-policy evaluation script | Divya |
-| 3D room and 3D range sensor | Daphne |
-| Particle filter and `ParticleFilterSource` | Daphne |
-| 3D tests, 3D demos, and Webots playback | Daphne |
-| Particle-count and sensor-noise sweeps | Together, after the filter plugs in |
+Divya built the 2D testbed, the gym environment, the reward, and PPO training. She retrained in the 3D room and froze three policies, which see 1 m, 2 m, or 3 m. She added the true-pose and odometry baselines, the trip lists, and the check that a wrong pose makes the driver do worse.
 
-## Daphne's contributions
+Daphne built the 10 m by 8 m by 2.5 m room, the 48-beam laser, and the particle filter. The filter returns `(x, y, yaw)` from the commanded motion and the laser. It does not read the true pose. She added the 3D checks, the Webots playback, and the particle-count and sensor-noise grid.
 
-The 3D room is 10 m by 8 m and 2.5 m tall. It has the same floor plan as the 2D testbed, plus a board the robot can drive under. The sensor casts 48 beams from the true robot. The particle filter returns `(x, y, yaw)` from the commanded motion and those ranges. It does not read the true pose. `ParticleFilterSource` matches the pose interface the policy already uses.
-
-| Piece | File |
-| --- | --- |
-| 3D room and collision | `nav/scene3d.py` |
-| 48-beam range sensor | `nav/sensor3d.py` |
-| Particle filter | `nav/particles.py` |
-| Checks for the room, sensor, and filter | `3D tests/test_localize.py` |
-| Bar-drive errors | `demo/demo_3d_localize.py` |
-| Top-down video of that drive | `demo/demo_3d_visualize.py` |
-| Webots playback | `worlds/localize.wbt`, `controllers/localize/localize.py` |
-| Notes for retraining the policy on this room | `docs/train_3d.md` |
-
-The filter is not connected to the frozen policy yet. Divya retrains on the 3D room using `docs/train_3d.md`, then swaps in `ParticleFilterSource` for the localization runs.
+| Piece | Where | Who |
+| --- | --- | --- |
+| Gym environment, reward, and PPO training | `nav/env.py`, `scripts/train_ppo.py` | Divya |
+| True pose, odometry, and stuck-error pose | `nav/pose.py` | Divya |
+| Trip scoring and the wrong-pose check | `nav/evaluate.py`, `scripts/eval_persistent.py`, `data/trials_confirm.json` | Divya |
+| Frozen 1 m, 2 m, and 3 m policies | `models/ppo_3d_laser1m_best.zip`, `models/ppo_3d_laser2m_best.zip`, `models/ppo_3d_laser3m_best.zip` | Divya |
+| 3D room and 48-beam laser | `nav/scene3d.py`, `nav/sensor3d.py` | Daphne |
+| Particle filter | `nav/particles.py` | Daphne |
+| 3D checks, scripted drives, and Webots playback | `3D tests/test_localize.py`, `nav/drives.py`, `worlds/localize.wbt` | Daphne |
+| Particle-count and sensor-noise grid | `scripts/eval_grid.py`, `outputs/metric_grid.md` | Daphne |
 
 ## Pose contract
 
 Every pose source implements the same step: given the action, the range readings, and the timestep, return an estimated `(x, y, yaw)`.
 
-Three sources, one policy:
+Three pose sources, used with each frozen policy:
 
 - ground truth, used for training
 - odometry, the weak baseline
-- particle filter, Daphne's implementation
+- particle filter
 
-The observation is estimated pose, goal pose, and the range readings. The action is forward speed and yaw rate. Range readings stay identical across the three conditions, including the noise seed. Policy weights do not change after training.
+The 3D policies see the direction to the goal from the location guess, plus a short laser. The action is forward speed and yaw rate. Policy weights do not change after training.
 
 ## Evaluation
 
-Use the same trained policy, maps, starts, goals, and noise settings. Record localization error, obstacle clearance, success rate, travel time, and time per filter update.
+Use the same trips for every cell. Record localization error, obstacle clearance, success rate, travel time, and time per filter update. The scored grid is in `outputs/metric_grid.md`.
 
 ## Setup
 
