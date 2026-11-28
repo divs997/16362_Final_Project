@@ -41,7 +41,15 @@ The 3D policies see the direction to the goal from the location guess, plus a sh
 
 ## Evaluation
 
-Use the same trips for every cell. Record localization error, obstacle clearance, success rate, travel time, and time per filter update. The scored grid is in `outputs/metric_grid.md`.
+Every cell uses the same 30 trips in `data/trials_confirm.json`. A cell changes the frozen policy, the pose source, the particle count, or the laser noise. The scored grid is in `outputs/metric_grid.md`.
+
+| Metric | How it is combined | Better |
+| --- | --- | --- |
+| Success rate | Trips that reached the goal, divided by 30 | Higher |
+| Localization error | Root-mean-square position miss along each trip, then the average of those trip scores, in meters. A large miss counts more than a small one | Lower |
+| Obstacle clearance | Closest the body came to an obstacle on that trip, then the average of those closest approaches, in meters | Higher. Farther from obstacles is better |
+| Travel time | Median duration of the trips that reached the goal, in seconds. Crashes and timeouts are left out. A step is 0.1 s | Lower |
+| Filter update time | Average time of one pose update, in milliseconds. For a particle row this is the filter. For ground truth and odometry it is that pose source | Lower |
 
 ## Setup
 
