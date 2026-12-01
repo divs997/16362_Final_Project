@@ -46,15 +46,21 @@ These rows are copied from `outputs/metric_grid.md`. Every row is the same 30 tr
 | Particles | 250 | 26/30 | 0.028 | 21.52 |
 | Particles | 500 | 26/30 | 0.018 | 185.44 |
 
-## Location error at 20 particles, all three noise levels
+## Location error by particle count and laser noise
 
-This is the part of the full grid where the noise level changes the error. At 500 particles the error is 0.017 m to 0.022 m for every policy and every noise level.
+Each cell is the location error in meters. The noise levels still disagree at 50 and 100 particles. At 500 particles every cell is 0.017 m to 0.022 m.
 
-| Policy | 0.02 m noise | 0.05 m noise | 0.10 m noise |
-| --- | --- | --- | --- |
-| 1 m | 0.217 | 0.249 | 0.246 |
-| 2 m | 0.226 | 0.222 | 0.080 |
-| 3 m | 0.073 | 0.073 | 0.073 |
+| Policy | Noise | 20 | 50 | 100 | 250 | 500 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 m | 0.02 m | 0.217 | 0.231 | 0.201 | 0.086 | 0.021 |
+| 1 m | 0.05 m | 0.249 | 0.230 | 0.146 | 0.026 | 0.020 |
+| 1 m | 0.10 m | 0.246 | 0.111 | 0.033 | 0.025 | 0.021 |
+| 2 m | 0.02 m | 0.226 | 0.126 | 0.110 | 0.027 | 0.020 |
+| 2 m | 0.05 m | 0.222 | 0.127 | 0.033 | 0.025 | 0.017 |
+| 2 m | 0.10 m | 0.080 | 0.043 | 0.035 | 0.023 | 0.020 |
+| 3 m | 0.02 m | 0.073 | 0.125 | 0.038 | 0.032 | 0.022 |
+| 3 m | 0.05 m | 0.073 | 0.123 | 0.035 | 0.028 | 0.018 |
+| 3 m | 0.10 m | 0.073 | 0.123 | 0.113 | 0.027 | 0.018 |
 
 ## Enough particles match the true pose
 
