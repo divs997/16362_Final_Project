@@ -53,3 +53,14 @@ This is the part of the full grid where the noise level changes the error. At 50
 | 1 m | 0.217 | 0.249 | 0.246 |
 | 2 m | 0.226 | 0.222 | 0.080 |
 | 3 m | 0.073 | 0.073 | 0.073 |
+
+## Enough particles match the true pose
+
+At 0.05 m laser noise, 30 trips:
+
+- Odometry arrives as often as the true pose, 29/30 or 26/30, but the guess is 0.074–0.076 m off.
+- 20 particles is worse on the 1 m and 2 m policies: error 0.249 m and 0.222 m, arrivals 26/30 and 27/30.
+- 250 particles matches the true-pose arrivals. Error is 0.026 m, 0.025 m, and 0.028 m.
+- 500 particles only improves that to 0.020 m, 0.017 m, and 0.018 m.
+- The 3 m policy is 26/30 even with the true pose. A better guess does not add arrivals.
+- Closest approach stays 0.200–0.247 m. Successful trips stay 8.2–8.9 s.
