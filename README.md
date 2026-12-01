@@ -41,7 +41,7 @@ The 3D policies see the direction to the goal from the location guess, plus a sh
 
 ## Evaluation
 
-Every cell uses the same 30 trips in `data/trials_confirm.json`. A cell changes the frozen policy, the pose source, the particle count, or the laser noise. The scored grid is in `outputs/metric_grid.md`.
+Every cell uses the same 30 trips in `data/trials_confirm.json`. A cell changes the frozen policy, the pose source, the particle count, or the laser noise. The scored grid is in `outputs/metric_grid.md`. A short reading of those results is in `docs/results.md`.
 
 | Metric | How it is combined | Better |
 | --- | --- | --- |
