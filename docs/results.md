@@ -1,12 +1,14 @@
 # Results copied from the metric grid
 
-These rows are copied from `outputs/metric_grid.md`. Every row is the same 30 trips. A blank particle count means that pose source does not use particles.
+These rows are copied from `outputs/metric_grid.md`. Every row is the same 30 trips. A blank particle count means that pose source does not use particles. The three tables use 0.05 m of laser noise, the noise the policies were trained with.
 
-Arrivals are trips that reached the goal. Location error is the average, across the 30 trips, of the root-mean-square position miss on that trip, in meters. Update time is the average time of one pose update, in milliseconds. Lower error and lower update time are better. Higher arrivals are better.
-
-Closest approach and trip time are left out of the tables below. In the full grid, closest approach stays between 0.200 m and 0.247 m, and the median successful trip stays between 8.2 s and 8.9 s.
-
-The three tables use 0.05 m of laser noise, the noise the policies were trained with.
+| Metric | What it is | Better |
+| --- | --- | --- |
+| Arrivals | Trips that reached the goal, out of 30 | Higher |
+| Location error | Average across the 30 trips of the root-mean-square position miss on that trip, in meters. A large miss counts more than a small one | Lower |
+| Update time | Average time of one pose update, in milliseconds | Lower |
+| Closest approach | Closest the body came to an obstacle on a trip, then the average of those, in meters. Left out of the tables below. In the full grid it stays between 0.200 m and 0.247 m | Higher. Farther is safer |
+| Trip time | Median length of the trips that reached the goal, in seconds. Crashes and timeouts are left out. Left out of the tables below. In the full grid it stays between 8.2 s and 8.9 s | Lower |
 
 ## 1 m policy, 0.05 m noise
 
