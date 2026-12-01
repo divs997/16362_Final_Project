@@ -1,34 +1,55 @@
-# What the metrics say
+# Results copied from the metric grid
 
-More particles make the location guess as good as the truth. They do not make the trip shorter or safer.
+These rows are copied from `outputs/metric_grid.md`. Every row is the same 30 trips. A blank particle count means that pose source does not use particles.
 
-Every cell is the same 30 trips from `data/trials_confirm.json`. The driver is one of three frozen policies. A policy can see 1 m, 2 m, or 3 m ahead. Each trip is scored with the true position, with odometry, or with the particle filter. The filter is tried with 20, 50, 100, 250, and 500 particles. The laser noise is 0.02 m, 0.05 m, or 0.10 m. The table below uses 0.05 m, which is the noise used while the policies were trained. The quieter and noisier runs tell the same story. Every cell is in `outputs/metric_grid.md`.
+Arrivals are trips that reached the goal. Location error is the average, across the 30 trips, of the root-mean-square position miss on that trip, in meters. Update time is the average time of one pose update, in milliseconds. Lower error and lower update time are better. Higher arrivals are better.
 
-## What each number means
+Closest approach and trip time are left out of the tables below. In the full grid, closest approach stays between 0.200 m and 0.247 m, and the median successful trip stays between 8.2 s and 8.9 s.
 
-| Metric | How it is combined | Better |
-| --- | --- | --- |
-| Arrivals | Trips that reached the goal, out of 30 | Higher |
-| Location error | Root-mean-square miss along each trip, then the average of those trip scores. A large miss counts more than a small one | Lower |
-| Closest approach | Closest the body came to an obstacle on that trip, then the average of those closest approaches | Higher. Farther from obstacles is safer |
-| Trip time | Median length of the trips that reached the goal. Crashes and timeouts are left out. One step is 0.1 s | Lower |
-| Update time | Average time of one location update. For the filter rows this is the particle filter | Lower |
+The three tables use 0.05 m of laser noise, the noise the policies were trained with.
 
-The true-pose error is 0 m because that guess is the robot's real position.
+## 1 m policy, 0.05 m noise
 
-## Arrivals and location error at 0.05 m noise
+| Pose | Particles | Arrivals | Location error (m) | Update time (ms) |
+| --- | --- | --- | --- | --- |
+| True pose |  | 29/30 | 0.000 | 0.00 |
+| Odometry |  | 29/30 | 0.074 | 0.01 |
+| Particles | 20 | 26/30 | 0.249 | 1.50 |
+| Particles | 50 | 27/30 | 0.230 | 3.45 |
+| Particles | 100 | 28/30 | 0.146 | 6.87 |
+| Particles | 250 | 29/30 | 0.026 | 23.93 |
+| Particles | 500 | 29/30 | 0.020 | 45.47 |
 
-| Pose | Arrivals | Location error |
-| --- | --- | --- |
-| True pose | 29/30 for the 1 m and 2 m policies. 26/30 for the 3 m policy | 0 m |
-| Odometry | Same arrivals as the true pose | about 0.07 m |
-| 20 particles | 26/30 or 27/30 on the 1 m and 2 m policies | about 0.22 m |
-| 250 to 500 particles | Matches the true pose | about 0.02 m |
+## 2 m policy, 0.05 m noise
 
-Twenty particles is a worse guess than odometry, and the short-laser policies arrive less often. A few hundred particles brings the guess to about 2 cm and the arrivals back in line with the true pose.
+| Pose | Particles | Arrivals | Location error (m) | Update time (ms) |
+| --- | --- | --- | --- | --- |
+| True pose |  | 29/30 | 0.000 | 0.00 |
+| Odometry |  | 29/30 | 0.076 | 0.01 |
+| Particles | 20 | 27/30 | 0.222 | 1.50 |
+| Particles | 50 | 28/30 | 0.127 | 9.74 |
+| Particles | 100 | 29/30 | 0.033 | 13.48 |
+| Particles | 250 | 29/30 | 0.025 | 38.47 |
+| Particles | 500 | 29/30 | 0.017 | 118.37 |
 
-## What stayed flat
+## 3 m policy, 0.05 m noise
 
-The closest approach stays about 0.20 m to 0.24 m. Successful trips take about 8.4 s. One filter update grows from about 2 ms at 20 particles to tens of milliseconds at 500.
+| Pose | Particles | Arrivals | Location error (m) | Update time (ms) |
+| --- | --- | --- | --- | --- |
+| True pose |  | 26/30 | 0.000 | 0.00 |
+| Odometry |  | 26/30 | 0.076 | 0.01 |
+| Particles | 20 | 26/30 | 0.073 | 1.54 |
+| Particles | 50 | 25/30 | 0.123 | 3.48 |
+| Particles | 100 | 26/30 | 0.035 | 6.80 |
+| Particles | 250 | 26/30 | 0.028 | 21.52 |
+| Particles | 500 | 26/30 | 0.018 | 185.44 |
 
-The 3 m policy misses 4 trips even when it is given the true position. A better filter does not recover those misses.
+## Location error at 20 particles, all three noise levels
+
+This is the part of the full grid where the noise level changes the error. At 500 particles the error is 0.017 m to 0.022 m for every policy and every noise level.
+
+| Policy | 0.02 m noise | 0.05 m noise | 0.10 m noise |
+| --- | --- | --- | --- |
+| 1 m | 0.217 | 0.249 | 0.246 |
+| 2 m | 0.226 | 0.222 | 0.080 |
+| 3 m | 0.073 | 0.073 | 0.073 |
