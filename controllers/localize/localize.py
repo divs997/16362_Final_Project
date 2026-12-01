@@ -32,19 +32,17 @@ def main() -> None:
         return
     handles = [supervisor.getFromDef(f"P{index}") for index in range(SHOWN)]
     odom = supervisor.getFromDef("ODOM")
+    request = Path(__file__).with_name("record.txt")
+    if request.exists():
+        name = request.read_text(encoding="utf-8").strip() or "bar"
+        request.unlink()
+        _record_movie(supervisor, timestep, odom, handles, name)
+        return
     frames = _record()
     cursor = 0
     while supervisor.step(timestep) != -1:
-        frame = frames[cursor % len(frames)]
+        _show(supervisor, odom, handles, frames[cursor % len(frames)])
         cursor += 1
-        _place(supervisor.getSelf(), frame["true"], BODY_Y)
-        _place(odom, frame["dead"], BODY_Y)
-        shown = _shown_guesses(frame["particles"], SHOWN)
-        for index, handle in enumerate(handles):
-            if handle is None:
-                continue
-            height = 0.15 + (index % 5) * 0.08
-            handle.getField("translation").setSFVec3f([float(shown[index, 0]), float(shown[index, 1]), height])
 
 
 def _record() -> list[dict]:
@@ -75,6 +73,67 @@ def _shown_guesses(particles: np.ndarray, count: int) -> np.ndarray:
         return np.column_stack((center[0] + 0.28 * np.cos(angles), center[1] + 0.28 * np.sin(angles)))
     indexes = np.linspace(0, len(points) - 1, count).astype(int)
     return points[indexes]
+
+
+def _record_movie(supervisor: Supervisor, timestep: int, odom, handles, name: str) -> None:
+    """Save one drive as an mp4, then quit. Normal playback is unchanged."""
+    drive = DRIVES.get(name, DRIVES["bar"])
+    print(f"recording {drive.name}: {drive.description}", flush=True)
+    trace = run_drive(drive)
+    frames = [
+        _frame(true, trace.estimate[index], trace.dead[index], trace.particles[index])
+        for index, true in enumerate(trace.true)
+    ]
+    out = ROOT / "outputs" / f"webots_{drive.name}.mp4"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if out.exists():
+        out.unlink()
+    supervisor.simulationSetMode(2)
+    supervisor.setLabel(
+        0,
+        "Green: real robot    Orange: odometry    Blue: particle guesses",
+        0.02,
+        0.02,
+        0.08,
+        0x1A1A1A,
+        0.0,
+        "Arial",
+    )
+    supervisor.setLabel(1, drive.description, 0.02, 0.09, 0.07, 0x1A1A1A, 0.0, "Arial")
+    _show(supervisor, odom, handles, frames[0])
+    supervisor.movieStartRecording(str(out), 1280, 720, 0, 100, 1, False)
+    if not _hold(supervisor, timestep, 15):
+        return
+    for frame in frames:
+        _show(supervisor, odom, handles, frame)
+        if supervisor.step(timestep) == -1:
+            return
+    if not _hold(supervisor, timestep, 20):
+        return
+    supervisor.movieStopRecording()
+    while not supervisor.movieIsReady():
+        if supervisor.step(timestep) == -1:
+            return
+    print(f"saved {out} failed={supervisor.movieFailed()}", flush=True)
+    supervisor.simulationQuit(0)
+
+
+def _hold(supervisor: Supervisor, timestep: int, steps: int) -> bool:
+    for _ in range(steps):
+        if supervisor.step(timestep) == -1:
+            return False
+    return True
+
+
+def _show(supervisor: Supervisor, odom, handles, frame: dict) -> None:
+    _place(supervisor.getSelf(), frame["true"], BODY_Y)
+    _place(odom, frame["dead"], BODY_Y)
+    shown = _shown_guesses(frame["particles"], SHOWN)
+    for index, handle in enumerate(handles):
+        if handle is None:
+            continue
+        height = 0.15 + (index % 5) * 0.08
+        handle.getField("translation").setSFVec3f([float(shown[index, 0]), float(shown[index, 1]), height])
 
 
 def _place(node, pose: RobotState, height: float) -> None:
